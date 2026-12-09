@@ -75,7 +75,8 @@ jobs:
 
           make O=out ARCH=arm64 INSTALL_MOD_PATH=modules_out modules_install
           find out/modules_out -name "*.ko" -exec clang/bin/llvm-strip --strip-debug {} \;
-            - name: Repack boot.img with Exact Stock Header & Cmdline
+
+      - name: Repack boot.img with Exact Stock Header & Cmdline
       - run: |
           mkdir -p stock_imgs tools
           REL_HOST="github.com"
