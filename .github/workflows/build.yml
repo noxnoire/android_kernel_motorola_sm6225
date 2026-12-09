@@ -1,0 +1,117 @@
+name: Build Kernel Moto G30 (caprip) - LineageOS 24.0
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout Kernel Source
+        uses: actions/checkout@v4
+        with:
+          depth: 1
+
+      - name: Install Dependencies & AOSP Clang (Sparse Checkout)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses-dev lz4 python3 unzip zip kmod cpio gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
+
+          AOSP_SUB="android"
+          AOSP_DOM="googlesource.com"
+          AOSP_REPO="platform/prebuilts/clang/host/linux-x86"
+          
+          git clone --filter=blob:none --no-checkout --depth=1 \
+            "https://${AOSP_SUB}.${AOSP_DOM}/${AOSP_REPO}" clang_repo
+          cd clang_repo
+          git sparse-checkout init --cone
+          CLANG_DIR=$(git ls-tree --name-only HEAD | grep '^clang-r' | sort -V | tail -n 1)
+          echo "Descargando toolchain oficial AOSP: $CLANG_DIR"
+          git sparse-checkout set "$CLANG_DIR"
+          git checkout
+          cd ..
+          mv "clang_repo/${CLANG_DIR}" clang
+          rm -rf clang_repo
+
+      - name: Build Kernel with Official LineageOS 24 Defconfigs
+        run: |
+          export PATH="$PWD/clang/bin:$PATH"
+          export ARCH=arm64
+          export SUBARCH=arm64
+          
+          mkdir -p out
+          # Usar los 3 archivos exactos de BoardConfig.mk de caprip
+          make O=out ARCH=arm64 \
+            vendor/bengal-perf_defconfig \
+            vendor/ext_config/moto-bengal.config \
+            vendor/ext_config/caprip-default.config
+
+          # Desactivar LTO/CFI para compilación standalone y activar logs pstore
+          ./scripts/config --file out/.config \
+            -d CONFIG_LTO_CLANG \
+            -d CONFIG_LTO_CLANG_THIN \
+            -d CONFIG_LTO_CLANG_FULL \
+            -e CONFIG_LTO_NONE \
+            -d CONFIG_CFI_CLANG \
+            -d CONFIG_CFI_CLANG_SHADOW \
+            -d CONFIG_SHADOW_CALL_STACK \
+            -d CONFIG_MODVERSIONS \
+            -e CONFIG_MODULE_FORCE_LOAD \
+            -e CONFIG_PSTORE \
+            -e CONFIG_PSTORE_CONSOLE \
+            -e CONFIG_PSTORE_RAM
+
+          make O=out ARCH=arm64 olddefconfig
+          
+          make -j$(nproc) O=out ARCH=arm64 \
+            LLVM=1 \
+            LLVM_IAS=1 \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            KCFLAGS="-Wno-error" \
+            Image modules
+
+      - name: Repack boot.img with Official AOSP mkbootimg + avbtool
+        run: |
+          mkdir -p stock_imgs tools
+          REL_HOST="github.com"
+          REL_BASE="${{ github.repository }}/releases/download/deps"
+          curl -fL "https://${REL_HOST}/${REL_BASE}/boot.img" -o stock_imgs/boot.img
+
+          # Clonar mkbootimg y avbtool desde los mirrors oficiales de LineageOS
+          AOSP_HOST="github.com"
+          git clone --depth=1 "https://${AOSP_HOST}/LineageOS/android_system_tools_mkbootimg.git" tools/mkbootimg
+          git clone --depth=1 "https://${AOSP_HOST}/LineageOS/android_external_avb.git" tools/avb
+
+          # Extraer el ramdisk intacto del boot.img stock usando unpack_bootimg.py oficial
+          python3 tools/mkbootimg/unpack_bootimg.py --boot_img stock_imgs/boot.img --out unpacked_boot
+
+          # Construir boot.img Header v3 idéntico al de LineageOS 24
+          python3 tools/mkbootimg/mkbootimg.py \
+            --kernel out/arch/arm64/boot/Image \
+            --ramdisk unpacked_boot/ramdisk \
+            --header_version 3 \
+            --os_version 17.0.0 \
+            --os_patch_level 2026-11 \
+            -o boot_droidspaces.img
+
+          # Añadir el footer AVB del tamaño exacto de la partición boot de caprip (100663296 bytes = 96 MB)
+          python3 tools/avb/avbtool.py add_hash_footer \
+            --image boot_droidspaces.img \
+            --partition_name boot \
+            --partition_size 100663296
+
+          # Empaquetar los .ko compilados (como wlan.ko) en un zip para usar luego con root
+          mkdir -p vendor_modules_out
+          find out/modules_out -name "*.ko" -exec cp {} vendor_modules_out/ \;
+          zip -j9 Caprip-Vendor-Modules.zip vendor_modules_out/*.ko
+
+      - name: Upload Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: Caprip-LOS24-Droidspaces
+          path: |
+            boot_droidspaces.img
+            Caprip-Vendor-Modules.zip
