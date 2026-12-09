@@ -54,6 +54,21 @@ jobs:
               except Exception:
                   pass
           '
+          # Activar ThinLTO, CFI y Shadow Call Stack idénticos al kernel oficial de LineageOS 24
+          ./scripts/config --file out/.config \
+            -d CONFIG_LTO_NONE \
+            -e CONFIG_LTO \
+            -e CONFIG_THINLTO \
+            -e CONFIG_LTO_CLANG \
+            -e CONFIG_CFI \
+            -e CONFIG_CFI_CLANG \
+            -e CONFIG_CFI_CLANG_SHADOW \
+            -e CONFIG_SHADOW_CALL_STACK
+
+          make O=out ARCH=arm64 olddefconfig
+
+          # Confirmar en el log que quedaron activos:
+          grep -E "CONFIG_ARCH_BENGAL|CONFIG_CAPRIP_DTB|CONFIG_LTO_CLANG|CONFIG_CFI_CLANG|CONFIG_SHADOW_CALL_STACK" out/.config
 
           make O=out ARCH=arm64 olddefconfig
 
