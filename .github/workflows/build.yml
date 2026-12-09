@@ -77,7 +77,7 @@ jobs:
           find out/modules_out -name "*.ko" -exec clang/bin/llvm-strip --strip-debug {} \;
 
       - name: Repack boot.img with Exact Stock Header & Cmdline
-      - run: |
+        run: |
           mkdir -p stock_imgs tools
           REL_HOST="github.com"
           REL_BASE="${{ github.repository }}/releases/download/deps"
