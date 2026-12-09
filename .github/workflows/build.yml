@@ -32,7 +32,6 @@ jobs:
           cd ..
           mv clang_repo/clang-r596125 clang
           rm -rf clang_repo
-
       - name: Build Kernel with Pure LineageOS 24 Config (Clang 22.0.2)
         run: |
           export PATH="$PWD/clang/bin:$PATH"
@@ -42,8 +41,24 @@ jobs:
           mkdir -p out
           cp arch/arm64/configs/caprip_custom_defconfig out/.config
 
-          # Mantener LTO, CFI y SHADOW_CALL_STACK intactos como en el kernel oficial
+          # Eliminar BOM UTF-16/UTF-8 y saltos de línea Windows para que kconfig no lo rechace
+          python3 -c '
+          data = open("out/.config", "rb").read()
+          for enc in ("utf-8-sig", "utf-16", "utf-16-le", "utf-16-be", "latin-1"):
+              try:
+                  text = data.decode(enc)
+                  if "CONFIG_ARCH_BENGAL" in text:
+                      open("out/.config", "w", encoding="utf-8", newline="\n").write(text)
+                      print("Decodificado correctamente como:", enc)
+                      break
+              except Exception:
+                  pass
+          '
+
           make O=out ARCH=arm64 olddefconfig
+
+          # Verificación obligatoria en el log antes de compilar:
+          grep -E "CONFIG_ARCH_BENGAL|CONFIG_CAPRIP_DTB|CONFIG_LTO_CLANG|CONFIG_CFI_CLANG" out/.config
           
           make -j$(nproc) O=out ARCH=arm64 \
             LLVM=1 \
@@ -53,6 +68,7 @@ jobs:
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
             Image modules
 
+          ls -lh out/arch/arm64/boot/Image
           make O=out ARCH=arm64 INSTALL_MOD_PATH=modules_out modules_install
           find out/modules_out -name "*.ko" -exec clang/bin/llvm-strip --strip-debug {} \;
 
