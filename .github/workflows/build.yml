@@ -33,18 +33,16 @@ jobs:
           mv clang_repo/clang-r596125 clang
           rm -rf clang_repo
 
-      - name: Build Kernel Exact LineageOS 24 Config (Clang 22.0.2)
+      - name: Build Kernel with Pure LineageOS 24 Config (Clang 22.0.2)
         run: |
           export PATH="$PWD/clang/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           
           mkdir -p out
-          make O=out ARCH=arm64 \
-            vendor/bengal-perf_defconfig \
-            vendor/ext_config/moto-bengal.config \
-            vendor/ext_config/caprip-default.config
+          cp arch/arm64/configs/caprip_custom_defconfig out/.config
 
+          # Mantener LTO, CFI y SHADOW_CALL_STACK intactos como en el kernel oficial
           make O=out ARCH=arm64 olddefconfig
           
           make -j$(nproc) O=out ARCH=arm64 \
@@ -57,7 +55,6 @@ jobs:
 
           make O=out ARCH=arm64 INSTALL_MOD_PATH=modules_out modules_install
           find out/modules_out -name "*.ko" -exec clang/bin/llvm-strip --strip-debug {} \;
-
 
       - name: Repack boot.img with Exact Stock Header & Cmdline
         run: |
