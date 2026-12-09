@@ -75,28 +75,30 @@ jobs:
 
           make O=out ARCH=arm64 INSTALL_MOD_PATH=modules_out modules_install
           find out/modules_out -name "*.ko" -exec clang/bin/llvm-strip --strip-debug {} \;
-      - name: Repack boot.img with Official AOSP mkbootimg + avbtool
-        run: |
+            - name: Repack boot.img with Exact Stock Header & Cmdline
+      - run: |
           mkdir -p stock_imgs tools
           REL_HOST="github.com"
           REL_BASE="${{ github.repository }}/releases/download/deps"
           curl -fL "https://${REL_HOST}/${REL_BASE}/boot.img" -o stock_imgs/boot.img
 
-          # Clonar mkbootimg y avbtool desde los mirrors oficiales de LineageOS
           AOSP_HOST="github.com"
           git clone --depth=1 "https://${AOSP_HOST}/LineageOS/android_system_tools_mkbootimg.git" tools/mkbootimg
           git clone --depth=1 "https://${AOSP_HOST}/LineageOS/android_external_avb.git" tools/avb
 
-          # Extraer el ramdisk intacto del boot.img stock usando unpack_bootimg.py oficial
-          python3 tools/mkbootimg/unpack_bootimg.py --boot_img stock_imgs/boot.img --out unpacked_boot
+          # Extraer el ramdisk y capturar la lista exacta de argumentos originales (cmdline, os_version, etc.)
+          MKBOOT_ARGS=$(python3 tools/mkbootimg/unpack_bootimg.py \
+            --boot_img stock_imgs/boot.img \
+            --out unpacked_boot \
+            --format=mkbootimg)
 
-          # Construir boot.img Header v3 idéntico al de LineageOS 24
-          python3 tools/mkbootimg/mkbootimg.py \
+          echo "Argumentos extraídos del boot.img stock: $MKBOOT_ARGS"
+
+          # Reconstruir boot.img usando exactamente los mismos metadatos/cmdline del original, pero con tu nuevo Image
+          eval python3 tools/mkbootimg/mkbootimg.py \
+            $MKBOOT_ARGS \
             --kernel out/arch/arm64/boot/Image \
             --ramdisk unpacked_boot/ramdisk \
-            --header_version 3 \
-            --os_version 17.0.0 \
-            --os_patch_level 2026-11 \
             -o boot_droidspaces.img
 
           # Añadir el footer AVB del tamaño exacto de la partición boot de caprip (100663296 bytes = 96 MB)
@@ -104,12 +106,6 @@ jobs:
             --image boot_droidspaces.img \
             --partition_name boot \
             --partition_size 100663296
-
-          # Empaquetar los .ko compilados (como wlan.ko) en un zip para usar luego con root
-          mkdir -p vendor_modules_out
-          find out/modules_out -name "*.ko" -exec cp {} vendor_modules_out/ \;
-          zip -j9 Caprip-Vendor-Modules.zip vendor_modules_out/*.ko
-
       - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
