@@ -13,7 +13,7 @@ jobs:
         with:
           depth: 1
 
-      - name: Install Dependencies & AOSP Clang (Sparse Checkout)
+      - name: Install Dependencies & AOSP Clang (r596125 - Clang 22.0.2)
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses-dev lz4 python3 unzip zip kmod cpio gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi
@@ -26,41 +26,24 @@ jobs:
             "https://${AOSP_SUB}.${AOSP_DOM}/${AOSP_REPO}" clang_repo
           cd clang_repo
           git sparse-checkout init --cone
-          CLANG_DIR=$(git ls-tree --name-only HEAD | grep '^clang-r' | sort -V | tail -n 1)
-          echo "Descargando toolchain oficial AOSP: $CLANG_DIR"
-          git sparse-checkout set "$CLANG_DIR"
+          # Usar exactamente clang-r596125 (Clang 22.0.2), idéntico al de LineageOS 24
+          git sparse-checkout set clang-r596125
           git checkout
           cd ..
-          mv "clang_repo/${CLANG_DIR}" clang
+          mv clang_repo/clang-r596125 clang
           rm -rf clang_repo
 
-      - name: Build Kernel with Official LineageOS 24 Defconfigs
+      - name: Build Kernel Exact LineageOS 24 Config (Clang 22.0.2)
         run: |
           export PATH="$PWD/clang/bin:$PATH"
           export ARCH=arm64
           export SUBARCH=arm64
           
           mkdir -p out
-          # Usar los 3 archivos exactos de BoardConfig.mk de caprip
           make O=out ARCH=arm64 \
             vendor/bengal-perf_defconfig \
             vendor/ext_config/moto-bengal.config \
             vendor/ext_config/caprip-default.config
-
-          # Desactivar LTO/CFI para compilación standalone y activar logs pstore
-          ./scripts/config --file out/.config \
-            -d CONFIG_LTO_CLANG \
-            -d CONFIG_LTO_CLANG_THIN \
-            -d CONFIG_LTO_CLANG_FULL \
-            -e CONFIG_LTO_NONE \
-            -d CONFIG_CFI_CLANG \
-            -d CONFIG_CFI_CLANG_SHADOW \
-            -d CONFIG_SHADOW_CALL_STACK \
-            -d CONFIG_MODVERSIONS \
-            -e CONFIG_MODULE_FORCE_LOAD \
-            -e CONFIG_PSTORE \
-            -e CONFIG_PSTORE_CONSOLE \
-            -e CONFIG_PSTORE_RAM
 
           make O=out ARCH=arm64 olddefconfig
           
@@ -70,11 +53,11 @@ jobs:
             CLANG_TRIPLE=aarch64-linux-gnu- \
             CROSS_COMPILE=aarch64-linux-gnu- \
             CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            KCFLAGS="-Wno-error" \
             Image modules
 
           make O=out ARCH=arm64 INSTALL_MOD_PATH=modules_out modules_install
           find out/modules_out -name "*.ko" -exec clang/bin/llvm-strip --strip-debug {} \;
+
 
       - name: Repack boot.img with Exact Stock Header & Cmdline
         run: |
